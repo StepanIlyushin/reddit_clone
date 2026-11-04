@@ -1,18 +1,18 @@
 package handler
 
-import(
+import (
 	"encoding/json"
-	"net/http"
-	"sync"
 	"log"
+	"net/http"
 	"redditclone/internal/post"
+	"sort"
+	"sync"
 )
 
 type PostsHandler struct {
 	mu    sync.RWMutex
 	posts []post.Post
 }
-
 
 func NewPostsHandler(initialPosts []post.Post) *PostsHandler {
 	return &PostsHandler{
@@ -21,10 +21,15 @@ func NewPostsHandler(initialPosts []post.Post) *PostsHandler {
 }
 
 func (h *PostsHandler) List(w http.ResponseWriter, r *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	sort.Slice(h.posts, func(i, j int) bool {
+		return h.posts[i].Score > h.posts[j].Score
+	})
 
 	w.Header().Set("Content-Type", "application/json")
+
 	if err := json.NewEncoder(w).Encode(h.posts); err != nil {
 		log.Printf("encode posts: %v", err)
 	}

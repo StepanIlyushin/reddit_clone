@@ -67,3 +67,23 @@ func (h *PostsHandler) GetPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+func (h *PostsHandler) GetCategory(w http.ResponseWriter, r *http.Request) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+    answer := []post.Post{}
+
+	category := r.PathValue("category")
+
+	for i := range h.posts {
+		if h.posts[i].Category == category {
+			answer = append(answer, h.posts[i])
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+
+	if err := json.NewEncoder(w).Encode(answer); err != nil {
+		log.Printf("encode posts: %v", err)
+	}
+}
+

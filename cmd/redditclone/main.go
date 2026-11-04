@@ -1,37 +1,83 @@
 package main
 
 import (
-	"net/http"
 	"log"
+	"net/http"
+	"redditclone/internal/handler"
+	"redditclone/internal/post"
+	"time"
 )
-
-func handleFavicon(w http.ResponseWriter, r *http.Request) {
-	http.ServeFile(w, r, "./static/html/favicon.ico")
-
-}
-
-func handleManifest(w http.ResponseWriter, r *http.Request) {
-	http.ServeFile(w, r, "./static/html/manifest.json")
-}
-
-func handleIndex(w http.ResponseWriter, r *http.Request) {
-	http.ServeFile(w, r, "./static/html/index.html")
-}
 
 func loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log.Printf("%s %s\n", r.Method, r.URL.Path)
-
 		next.ServeHTTP(w, r)
 	})
 }
 
 func main() {
+	demoPosts := []post.Post{post.Post{
+		ID:       "507f1f77bcf86cd799439012",
+		Title:    "The Go programming language",
+		Category: "programming",
+		Type:     "link",
+		URL:      "https://go.dev/",
+		Author: post.User{
+			ID:       "507f1f77bcf86cd799439011",
+			Username: "alice",
+		},
+		Score: 1,
+		Votes: []post.Vote{
+			{
+				User: "507f1f77bcf86cd799439011",
+				Vote: 1,
+			},
+		},
+		Comments:         []post.Comment{},
+		Created:          time.Now(),
+		Views:            0,
+		UpvotePercentage: 100,
+	},
+		post.Post{
+			ID:       "507f1f77bcf86cd799439013",
+			Title:    "Billie Jean is not my lover",
+			Category: "music",
+			Type:     "text",
+			Text:     "She's just a girl who claims that I am the one, but the kid is not my son.",
+			Author: post.User{
+				ID:       "507f1f77bcf86cd799439014",
+				Username: "bob",
+			},
+			Score: 1,
+			Votes: []post.Vote{
+				{
+					User: "507f1f77bcf86cd799439014",
+					Vote: 1,
+				},
+			},
+			Comments:         []post.Comment{},
+			Created:          time.Now(),
+			Views:            0,
+			UpvotePercentage: 100,
+		}}
+
+	handler := handler.NewPostsHandler(demoPosts)
+
 	mux := http.NewServeMux()
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
-	mux.HandleFunc("/favicon.ico", handleFavicon)
-	mux.HandleFunc("/manifest.json", handleManifest)
-	mux.HandleFunc("/", handleIndex)
+
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/favicon.ico")
+	})
+	mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/manifest.json")
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/index.html")
+	})
+	mux.HandleFunc("GET /api/posts/", handler.List)
+
+	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))
 	if err != nil {
 		log.Fatal(err)

@@ -34,3 +34,36 @@ func (h *PostsHandler) List(w http.ResponseWriter, r *http.Request) {
 		log.Printf("encode posts: %v", err)
 	}
 }
+
+func (h *PostsHandler) GetPost(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	id := r.PathValue("postId")
+
+	flag := false
+
+	for i := range h.posts {
+		if h.posts[i].ID == id {
+			flag = true
+			h.posts[i].Views++
+			w.Header().Set("Content-Type", "application/json")
+			if err := json.NewEncoder(w).Encode(h.posts[i]); err != nil {
+				log.Printf("encode post: %v", err)
+			}
+			return
+		}
+	}
+
+	if flag == false {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		if err := json.NewEncoder(w).Encode(struct {
+			Message string `json:"message"`
+		}{
+			Message: "post not found",
+		}); err != nil {
+			log.Printf("write error response: %v", err)
+		}
+	}
+}

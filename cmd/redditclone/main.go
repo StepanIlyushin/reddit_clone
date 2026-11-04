@@ -76,6 +76,7 @@ func main() {
 		http.ServeFile(w, r, "./static/html/index.html")
 	})
 	mux.HandleFunc("GET /api/posts/", handler.List)
+	mux.HandleFunc("GET /api/post/{postId}", handler.GetPost)
 
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))

@@ -61,7 +61,8 @@ func main() {
 			UpvotePercentage: 100,
 		}}
 
-	handler := handler.NewPostsHandler(demoPosts)
+	postsHandler := handler.NewPostsHandler(demoPosts)
+	authHandler := handler.NewAuthHandler()
 
 	mux := http.NewServeMux()
 
@@ -75,12 +76,12 @@ func main() {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./static/html/index.html")
 	})
-	mux.HandleFunc("GET /api/posts/", handler.List)
-	mux.HandleFunc("GET /api/post/{postId}", handler.GetPost)
+	mux.HandleFunc("GET /api/posts/", postsHandler.List)
+	mux.HandleFunc("GET /api/post/{postId}", postsHandler.GetPost)
 
-	mux.HandleFunc("GET /api/posts/{category}", handler.GetCategory)
+	mux.HandleFunc("GET /api/posts/{category}", postsHandler.GetCategory)
 
-	mux.HandleFunc("POST /api/register", handler.GetCategory)
+	mux.HandleFunc("POST /api/register", authHandler.Register)
 
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))

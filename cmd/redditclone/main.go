@@ -80,6 +80,8 @@ func main() {
 
 	mux.HandleFunc("GET /api/posts/{category}", handler.GetCategory)
 
+	mux.HandleFunc("POST /api/register", handler.GetCategory)
+
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))
 	if err != nil {

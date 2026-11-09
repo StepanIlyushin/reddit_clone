@@ -7,24 +7,24 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
-	"strconv"
-	//"github.com/golang-jwt/jwt/v5"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type User struct {
-	ID string `json:"id"`
+	ID       string `json:"id"`
 	Username string `json:"username"`
 }
 
 type account struct {
-	user User
+	user         User
 	passwordHash []byte
 }
-
-
 
 type RegisterRequest struct {
 	Username string `json:"username"`
@@ -37,13 +37,22 @@ type ValidationError struct {
 	Msg      string `json:"msg"`
 }
 
+var jwtSecret = []byte("super-secret-key-asperitas")
+
+type SessionClaims struct {
+	User User `json:"user"`
+	jwt.RegisteredClaims
+}
+
 type AuthHandler struct {
 	mu    sync.RWMutex
 	users map[string]account
 }
 
 func NewAuthHandler() *AuthHandler {
-	return &AuthHandler{}
+	return &AuthHandler{
+		users: make(map[string]account),
+	}
 }
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
@@ -67,15 +76,6 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	var validationErrors []ValidationError
 
-	if request.Username == "" {
-		validationError := ValidationError{
-			Location: "body",
-			Param:    "username",
-			Msg:      "already exists",
-		}
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]ValidationError{"errors": validationError})
-		return
-	}
 	validUsername, _ := regexp.MatchString(`^[a-zA-Z0-9_-]{1,32}$`, request.Username)
 	if !validUsername {
 		validationErrors = append(validationErrors, ValidationError{
@@ -110,7 +110,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if _, err := h.users[usernameLower]; err {
+	if _, exists := h.users[usernameLower]; exists {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
 			"errors": []ValidationError{
 				ValidationError{
@@ -123,11 +123,38 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
+
+	if err != nil {
+		log.Printf("bcrypt errror: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
+		return
+	}
 
 	u := User{ID: strconv.Itoa(len(h.users) + 1), Username: request.Username}
 	h.users[usernameLower] = account{user: u, passwordHash: hashedPassword}
 
+	now := time.Now()
+	claims := &SessionClaims{
+		User: u,
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(7 * 24 * time.Hour)),
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenString, err := token.SignedString(jwtSecret)
+	if err != nil {
+		log.Printf("sign token: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "cannot sign token"})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]string{
+		"token": tokenString,
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

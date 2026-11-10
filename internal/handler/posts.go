@@ -71,7 +71,7 @@ func (h *PostsHandler) GetPost(w http.ResponseWriter, r *http.Request) {
 func (h *PostsHandler) GetCategory(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-    answer := []post.Post{}
+	answer := []post.Post{}
 
 	category := r.PathValue("category")
 
@@ -87,3 +87,6 @@ func (h *PostsHandler) GetCategory(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func CreatePost(w http.ResponseWriter, r *http.Request) {
+
+}

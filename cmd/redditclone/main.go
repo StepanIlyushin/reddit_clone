@@ -85,6 +85,8 @@ func main() {
 
 	mux.HandleFunc("POST /api/login", authHandler.Login)
 
+	mux.Handle("POST /api/posts", handler.AuthMiddleware(http.CreatePost))
+
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))
 	if err != nil {

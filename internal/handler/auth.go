@@ -6,6 +6,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,7 +38,15 @@ type ValidationError struct {
 	Msg      string `json:"msg"`
 }
 
-var jwtSecret = []byte("super-secret-key-asperitas")
+var jwtSecret []byte
+
+func init() {
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		log.Fatal("FATAL ERROR: JWT_SECRET environment variable is not set. The server cannot start")
+	}
+	jwtSecret = []byte(secret)
+}
 
 type SessionClaims struct {
 	User User `json:"user"`

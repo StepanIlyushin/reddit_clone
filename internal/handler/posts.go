@@ -2,16 +2,28 @@ package handler
 
 import (
 	"encoding/json"
+	"io"
 	"log"
+	"mime"
 	"net/http"
 	"redditclone/internal/post"
 	"sort"
+	"strconv"
 	"sync"
+	"time"
 )
 
 type PostsHandler struct {
 	mu    sync.RWMutex
 	posts []post.Post
+}
+
+type CreatePostRequest struct {
+	Title    string `json:"title"`
+	Category string `json:"category"`
+	Type     string `json:"type"`
+	URL      string `json:"url"`
+	Text     string `json:"text"`
 }
 
 func NewPostsHandler(initialPosts []post.Post) *PostsHandler {
@@ -87,6 +99,113 @@ func (h *PostsHandler) GetCategory(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func CreatePost(w http.ResponseWriter, r *http.Request) {
+func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		return
+	}
+	user, ok := r.Context().Value(userContextKey).(User)
 
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"message": "unauthorized",
+		})
+		return
+	}
+
+	var request *CreatePostRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+
+	if err := decoder.Decode(&request); err != nil || request == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		return
+	}
+
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		return
+	}
+
+	var validationErrors []ValidationError
+
+	if len(request.Category) < 1 {
+		validationErrors = append(validationErrors, ValidationError{
+			Location: "body",
+			Param:    "category",
+			Msg:      "must be more than 0",
+		})
+	}
+
+	if len(request.Title) < 1 || len(request.Title) > 100 {
+		validationErrors = append(validationErrors, ValidationError{
+			Location: "body",
+			Param:    "title",
+			Msg:      "must be between 1 and 100 characters",
+		})
+	}
+
+	if request.Type != "text" && request.Type != "link" {
+		validationErrors = append(validationErrors, ValidationError{
+			Location: "body",
+			Param:    "type",
+			Msg:      "must be 'text' or 'link'",
+		})
+	} else {
+		if request.Type == "text" && request.Text == "" {
+			validationErrors = append(validationErrors, ValidationError{
+				Location: "body",
+				Param:    "text",
+				Msg:      "is required for text post",
+			})
+		}
+		if request.Type == "link" && request.URL == "" {
+			validationErrors = append(validationErrors, ValidationError{
+				Location: "body",
+				Param:    "url",
+				Msg:      "is required for link post",
+			})
+		}
+	}
+
+	if len(validationErrors) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
+			"errors": validationErrors,
+		})
+		return
+	}
+
+	newPost := &post.Post{
+		Title:    request.Title,
+		Category: request.Category,
+		Type:     request.Type,
+		Author: post.User{
+			ID:       user.ID,
+			Username: user.Username,
+		},
+		Score: 1,
+		Votes: []post.Vote{
+			{
+				User: user.ID,
+				Vote: 1,
+			},
+		},
+		Comments:         []post.Comment{},
+		Created:          time.Now(),
+		Views:            0,
+		UpvotePercentage: 100,
+	}
+
+	if request.Type == "text" {
+		newPost.Text = request.Text
+	} else if request.Type == "link" {
+		newPost.URL = request.URL
+	}
+	h.mu.Lock()
+	newID := strconv.Itoa(len(h.posts) + 1)
+	newPost.ID = newID
+	h.posts = append(h.posts, *newPost)
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusCreated, newPost)
 }

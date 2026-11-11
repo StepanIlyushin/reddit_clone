@@ -17,7 +17,7 @@ func loggingMiddleware(next http.Handler) http.Handler {
 
 func main() {
 	demoPosts := []post.Post{post.Post{
-		ID:       "507f1f77bcf86cd799439012",
+		ID:       "1",
 		Title:    "The Go programming language",
 		Category: "programming",
 		Type:     "link",
@@ -39,7 +39,7 @@ func main() {
 		UpvotePercentage: 100,
 	},
 		post.Post{
-			ID:       "507f1f77bcf86cd799439013",
+			ID:       "2",
 			Title:    "Billie Jean is not my lover",
 			Category: "music",
 			Type:     "text",
@@ -85,7 +85,7 @@ func main() {
 
 	mux.HandleFunc("POST /api/login", authHandler.Login)
 
-	mux.Handle("POST /api/posts", handler.AuthMiddleware(http.CreatePost))
+	mux.Handle("POST /api/posts", handler.AuthMiddleware(postsHandler.CreatePost))
 
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))

@@ -6,6 +6,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"redditclone/internal/post"
 	"sort"
 	"strconv"
@@ -159,12 +160,23 @@ func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 				Msg:      "is required for text post",
 			})
 		}
-		if request.Type == "link" && request.URL == "" {
-			validationErrors = append(validationErrors, ValidationError{
-				Location: "body",
-				Param:    "url",
-				Msg:      "is required for link post",
-			})
+		if request.Type == "link" {
+			if request.URL == "" {
+				validationErrors = append(validationErrors, ValidationError{
+					Location: "body",
+					Param:    "url",
+					Msg:      "is required for link post",
+				})
+			} else {
+				_, err := url.ParseRequestURI(request.URL)
+				if err != nil {
+					validationErrors = append(validationErrors, ValidationError{
+						Location: "body",
+						Param:    "url",
+						Msg:      "must be a valid URL",
+					})
+				}
+			}
 		}
 	}
 

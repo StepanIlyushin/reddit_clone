@@ -221,3 +221,25 @@ func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusCreated, newPost)
 }
+
+func (h *PostsHandler) GetUserPosts(w http.ResponseWriter, r *http.Request) {
+	username := r.PathValue("username")
+	userPosts := []post.Post{}
+	h.mu.RLock()
+	for i := range h.posts {
+		if h.posts[i].Author.Username == username {
+			userPosts = append(userPosts, h.posts[i])
+		}
+	}
+	h.mu.RUnlock()
+	sort.Slice(userPosts, func(i, j int) bool {
+		if userPosts[i].Created.Compare(userPosts[j].Created) == 1 {
+			return true
+		}
+		return false
+	})
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(userPosts); err != nil {
+		log.Printf("encode user posts: %v", err)
+	}
+}

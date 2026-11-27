@@ -1,0 +1,92 @@
+package handler
+
+import (
+	"encoding/json"
+	"io"
+	"mime"
+	"net/http"
+	"redditclone/internal/post"
+	"strconv"
+	"time"
+	"unicode/utf8"
+)
+
+type CreateCommentRequest struct {
+	Comment string `json:"comment"`
+}
+
+func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		return
+	}
+	user, ok := r.Context().Value(userContextKey).(User)
+
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"message": "unauthorized",
+		})
+		return
+	}
+
+	var request *CreateCommentRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+
+	if err := decoder.Decode(&request); err != nil || request == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		return
+	}
+
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		return
+	}
+
+	var validationErrors []ValidationError
+
+	lenOfStr := utf8.RuneCountInString(request.Comment)
+
+	if lenOfStr < 1 || lenOfStr > 2000 {
+		validationErrors = append(validationErrors, ValidationError{
+			Location: "body",
+			Param:    "comment",
+			Msg:      "must be between 1 and 2000 characters",
+		})
+	}
+
+	if len(validationErrors) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
+			"errors": validationErrors,
+		})
+		return
+	}
+	postID := r.PathValue("postId")
+	flag := false
+	var updatePost post.Post
+	h.mu.Lock()
+	for i := range h.posts {
+		if h.posts[i].ID == postID {
+			h.posts[i].Comments = append(h.posts[i].Comments,
+				post.Comment{
+					ID: strconv.Itoa(len(h.posts[i].Comments) + 1),
+					Author: post.User{
+						ID:       user.ID,
+						Username: user.Username,
+					},
+					Body:    request.Comment,
+					Created: time.Now(),
+				})
+			updatePost = h.posts[i]
+			flag = true
+			break
+		}
+	}
+	h.mu.Unlock()
+	if flag == false {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, updatePost)
+}

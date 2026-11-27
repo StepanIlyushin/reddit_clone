@@ -90,3 +90,57 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusCreated, updatePost)
 }
+
+func (h *PostsHandler) DeleteComment(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value(userContextKey).(User)
+
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"message": "unauthorized",
+		})
+		return
+	}
+
+	postID := r.PathValue("postId")
+	commentID := r.PathValue("commentId")
+	var (
+		flagPost      bool
+		flagComment   bool
+		flagForbidden bool
+		updatePost    post.Post
+	)
+	h.mu.Lock()
+	for i := range h.posts {
+		if h.posts[i].ID == postID {
+			flagPost = true
+			for j := range h.posts[i].Comments {
+				if h.posts[i].Comments[j].ID == commentID {
+					flagComment = true
+					if user.Admin || h.posts[i].Author.ID == user.ID || h.posts[i].Comments[j].Author.ID == user.ID {
+						h.posts[i].Comments = append(h.posts[i].Comments[:j], h.posts[i].Comments[j+1:]...)
+						updatePost = h.posts[i]
+					} else {
+						flagForbidden = true
+					}
+					break
+				}
+			}
+			break
+		}
+	}
+	h.mu.Unlock()
+	if flagPost == false {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		return
+	}
+	if flagComment == false {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "comment not found"})
+		return
+	}
+	if flagForbidden {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "unauthorized"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, updatePost)
+}

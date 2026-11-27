@@ -69,7 +69,7 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 		if h.posts[i].ID == postID {
 			h.posts[i].Comments = append(h.posts[i].Comments,
 				post.Comment{
-					ID: strconv.Itoa(len(h.posts[i].Comments) + 1),
+					ID: strconv.Itoa(h.nextCommentID),
 					Author: post.User{
 						ID:       user.ID,
 						Username: user.Username,
@@ -77,6 +77,7 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 					Body:    request.Comment,
 					Created: time.Now(),
 				})
+			h.nextCommentID++
 			updatePost = h.posts[i]
 			flag = true
 			break

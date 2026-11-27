@@ -15,8 +15,10 @@ import (
 )
 
 type PostsHandler struct {
-	mu    sync.RWMutex
-	posts []post.Post
+	mu            sync.RWMutex
+	posts         []post.Post
+	nextPostID    int
+	nextCommentID int
 }
 
 type CreatePostRequest struct {
@@ -29,7 +31,9 @@ type CreatePostRequest struct {
 
 func NewPostsHandler(initialPosts []post.Post) *PostsHandler {
 	return &PostsHandler{
-		posts: initialPosts,
+		posts:         initialPosts,
+		nextPostID:    len(initialPosts) + 1,
+		nextCommentID: 1,
 	}
 }
 
@@ -214,7 +218,8 @@ func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		newPost.URL = request.URL
 	}
 	h.mu.Lock()
-	newID := strconv.Itoa(len(h.posts) + 1)
+	newID := strconv.Itoa(h.nextPostID)
+	h.nextPostID++
 	newPost.ID = newID
 	h.posts = append(h.posts, *newPost)
 	h.mu.Unlock()

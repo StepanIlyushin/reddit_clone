@@ -12,13 +12,6 @@ import (
 	"time"
 )
 
-func loggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("%s %s\n", r.Method, r.URL.Path)
-		next.ServeHTTP(w, r)
-	})
-}
-
 func main() {
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
@@ -117,7 +110,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/post/{postId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeletePost))
 
 	log.Println("starting server at http://localhost:8080")
-	err := http.ListenAndServe(":8080", loggingMiddleware(mux))
+	err := http.ListenAndServe(":8080", middleware.LoggingMiddleware(mux))
 	if err != nil {
 		log.Fatal(err)
 	}

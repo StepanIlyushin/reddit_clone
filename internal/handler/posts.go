@@ -250,5 +250,44 @@ func (h *PostsHandler) GetUserPosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PostsHandler) DeletePost(w http.ResponseWriter, r *http.Request) {
-	
+	user, ok := r.Context().Value(userContextKey).(User)
+
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{
+			"message": "unauthorized",
+		})
+		return
+	}
+
+	postID := r.PathValue("postId")
+
+	var (
+		flagPost      bool
+		flagForbidden bool
+	)
+
+	h.mu.Lock()
+	for i := range h.posts {
+		if h.posts[i].ID == postID {
+			flagPost = true
+			if h.posts[i].Author.ID == user.ID || user.Admin {
+				h.posts = append(h.posts[:i], h.posts[i+1:]...)
+			} else {
+				flagForbidden = true
+			}
+			break
+		}
+	}
+	h.mu.Unlock()
+
+	if flagPost == false {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		return
+	}
+	if flagForbidden {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "unauthorized"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"message": "success"})
 }

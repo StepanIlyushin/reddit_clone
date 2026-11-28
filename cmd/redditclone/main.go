@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"redditclone/internal/handler"
 	"redditclone/internal/post"
+	"strings"
 	"time"
 )
 
@@ -74,6 +75,12 @@ func main() {
 		http.ServeFile(w, r, "./static/html/manifest.json")
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"not found"}`))
+			return
+		}
 		http.ServeFile(w, r, "./static/html/index.html")
 	})
 	mux.HandleFunc("GET /api/posts/", postsHandler.List)

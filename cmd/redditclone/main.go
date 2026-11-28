@@ -3,8 +3,11 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 	"redditclone/internal/handler"
+	"redditclone/internal/middleware"
 	"redditclone/internal/post"
+	"redditclone/internal/user"
 	"strings"
 	"time"
 )
@@ -17,13 +20,18 @@ func loggingMiddleware(next http.Handler) http.Handler {
 }
 
 func main() {
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		log.Fatal("FATAL ERROR: JWT_SECRET environment variable is not set")
+	}
+	jwtSecret := []byte(secret)
 	demoPosts := []post.Post{post.Post{
 		ID:       "1",
 		Title:    "The Go programming language",
 		Category: "programming",
 		Type:     "link",
 		URL:      "https://go.dev/",
-		Author: post.User{
+		Author: user.User{
 			ID:       "507f1f77bcf86cd799439011",
 			Username: "alice",
 		},
@@ -45,7 +53,7 @@ func main() {
 			Category: "music",
 			Type:     "text",
 			Text:     "She's just a girl who claims that I am the one, but the kid is not my son.",
-			Author: post.User{
+			Author: user.User{
 				ID:       "507f1f77bcf86cd799439014",
 				Username: "bob",
 			},
@@ -63,7 +71,7 @@ func main() {
 		}}
 
 	postsHandler := handler.NewPostsHandler(demoPosts)
-	authHandler := handler.NewAuthHandler()
+	authHandler := handler.NewAuthHandler(jwtSecret)
 
 	mux := http.NewServeMux()
 
@@ -92,21 +100,21 @@ func main() {
 
 	mux.HandleFunc("POST /api/login", authHandler.Login)
 
-	mux.Handle("POST /api/posts", handler.AuthMiddleware(postsHandler.CreatePost))
+	mux.Handle("POST /api/posts", middleware.AuthMiddleware(jwtSecret, postsHandler.CreatePost))
 
 	mux.HandleFunc("GET /api/user/{username}", postsHandler.GetUserPosts)
 
-	mux.HandleFunc("POST /api/post/{postId}", handler.AuthMiddleware(postsHandler.CreateComment))
+	mux.HandleFunc("POST /api/post/{postId}", middleware.AuthMiddleware(jwtSecret, postsHandler.CreateComment))
 
-	mux.HandleFunc("GET /api/post/{postId}/upvote", handler.AuthMiddleware(postsHandler.Upvote))
+	mux.HandleFunc("GET /api/post/{postId}/upvote", middleware.AuthMiddleware(jwtSecret, postsHandler.Upvote))
 
-	mux.HandleFunc("GET /api/post/{postId}/downvote", handler.AuthMiddleware(postsHandler.Downvote))
+	mux.HandleFunc("GET /api/post/{postId}/downvote", middleware.AuthMiddleware(jwtSecret, postsHandler.Downvote))
 
-	mux.HandleFunc("GET /api/post/{postId}/unvote", handler.AuthMiddleware(postsHandler.Unvote))
+	mux.HandleFunc("GET /api/post/{postId}/unvote", middleware.AuthMiddleware(jwtSecret, postsHandler.Unvote))
 
-	mux.HandleFunc("DELETE /api/post/{postId}/{commentId}", handler.AuthMiddleware(postsHandler.DeleteComment))
+	mux.HandleFunc("DELETE /api/post/{postId}/{commentId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeleteComment))
 
-	mux.HandleFunc("DELETE /api/post/{postId}", handler.AuthMiddleware(postsHandler.DeletePost))
+	mux.HandleFunc("DELETE /api/post/{postId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeletePost))
 
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))

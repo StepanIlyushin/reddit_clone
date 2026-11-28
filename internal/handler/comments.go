@@ -5,7 +5,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"redditclone/internal/httputil"
+	"redditclone/internal/middleware"
 	"redditclone/internal/post"
+	"redditclone/internal/user"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -18,13 +21,13 @@ type CreateCommentRequest struct {
 func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
 		return
 	}
-	user, ok := r.Context().Value(userContextKey).(User)
+	curUser, ok := r.Context().Value(middleware.UserContextKey).(user.User)
 
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 			"message": "unauthorized",
 		})
 		return
@@ -34,12 +37,12 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 
 	if err := decoder.Decode(&request); err != nil || request == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
 		return
 	}
 
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{"message": "bad request"})
 		return
 	}
 
@@ -56,7 +59,7 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(validationErrors) > 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
+		httputil.WriteJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
 			"errors": validationErrors,
 		})
 		return
@@ -70,9 +73,9 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 			h.posts[i].Comments = append(h.posts[i].Comments,
 				post.Comment{
 					ID: strconv.Itoa(h.nextCommentID),
-					Author: post.User{
-						ID:       user.ID,
-						Username: user.Username,
+					Author: user.User{
+						ID:       curUser.ID,
+						Username: curUser.Username,
 					},
 					Body:    request.Comment,
 					Created: time.Now(),
@@ -85,18 +88,18 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 	if flag == false {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, updatePost)
+	httputil.WriteJSON(w, http.StatusCreated, updatePost)
 }
 
 func (h *PostsHandler) DeleteComment(w http.ResponseWriter, r *http.Request) {
-	user, ok := r.Context().Value(userContextKey).(User)
+	user, ok := r.Context().Value(middleware.UserContextKey).(user.User)
 
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 			"message": "unauthorized",
 		})
 		return
@@ -131,17 +134,17 @@ func (h *PostsHandler) DeleteComment(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 	if flagPost == false {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
 		return
 	}
 	if flagComment == false {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "comment not found"})
+		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "comment not found"})
 		return
 	}
 	if flagForbidden {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "unauthorized"})
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"message": "unauthorized"})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, updatePost)
+	httputil.WriteJSON(w, http.StatusOK, updatePost)
 }

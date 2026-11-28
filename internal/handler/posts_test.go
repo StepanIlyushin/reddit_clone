@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"redditclone/internal/middleware"
+	"redditclone/internal/user"
 	"testing"
 	"time"
 
@@ -18,14 +20,18 @@ type TestCase struct {
 	StatusCode int
 }
 
+var (
+	testSecret = []byte("test-secret")
+)
+
 func generateToken(t *testing.T, expired bool) string {
 	now := time.Now()
 	exp := now.Add(7 * 24 * time.Hour)
 	if expired {
 		exp = now.Add(-time.Hour)
 	}
-	claims := &SessionClaims{
-		User: User{ID: "1", Username: "testuser"},
+	claims := &user.SessionClaims{
+		User: user.User{ID: "1", Username: "testuser"},
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
@@ -33,7 +39,7 @@ func generateToken(t *testing.T, expired bool) string {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	tokenString, err := token.SignedString(jwtSecret)
+	tokenString, err := token.SignedString(testSecret)
 	if err != nil {
 		t.Fatalf("failed to create token: %v", err)
 	}
@@ -89,7 +95,7 @@ func TestCreatePost(t *testing.T) {
 			req.Header.Set("Authorization", item.token)
 		}
 		w := httptest.NewRecorder()
-		protectedHandler := AuthMiddleware(http.HandlerFunc(h.CreatePost))
+		protectedHandler := middleware.AuthMiddleware(testSecret, http.HandlerFunc(h.CreatePost))
 		protectedHandler.ServeHTTP(w, req)
 		if w.Code != item.StatusCode {
 			t.Errorf("[%d] expected status %d, got %d", caseNum, item.StatusCode, w.Code)

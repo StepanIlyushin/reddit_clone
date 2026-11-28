@@ -1,8 +1,10 @@
-package handler
+package middleware
 
 import (
 	"context"
 	"net/http"
+	"redditclone/internal/httputil"
+	"redditclone/internal/user"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -10,13 +12,13 @@ import (
 
 type contextKey string
 
-const userContextKey contextKey = "user"
+const UserContextKey contextKey = "user"
 
-func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
+func AuthMiddleware(jwtSecret []byte, next http.HandlerFunc) http.HandlerFunc {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
+			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 				"message": "missing authorization header",
 			})
 			return
@@ -24,13 +26,13 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 		tokenString, found := strings.CutPrefix(authHeader, "Bearer ")
 		if !found || tokenString == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
+			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 				"message": "invalid authorization format",
 			})
 			return
 		}
 
-		claims := &SessionClaims{}
+		claims := &user.SessionClaims{}
 		_, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
 			if token.Method != jwt.SigningMethodHS256 {
 				return nil, jwt.ErrSignatureInvalid
@@ -39,13 +41,13 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		})
 
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{
+			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 				"message": "invalid or expired token",
 			})
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), userContextKey, claims.User)
+		ctx := context.WithValue(r.Context(), UserContextKey, claims.User)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

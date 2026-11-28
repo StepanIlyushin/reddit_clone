@@ -1,6 +1,6 @@
 services:
   redditclone:
-    image: golang:1.25-trixie
+    image: golang:1.27-trixie
     tty: true
     ports:
       - 8080:8080

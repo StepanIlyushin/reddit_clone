@@ -248,3 +248,7 @@ func (h *PostsHandler) GetUserPosts(w http.ResponseWriter, r *http.Request) {
 		log.Printf("encode user posts: %v", err)
 	}
 }
+
+func (h *PostsHandler) DeletePost(w http.ResponseWriter, r *http.Request) {
+	
+}

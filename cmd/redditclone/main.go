@@ -91,7 +91,11 @@ func main() {
 
 	mux.HandleFunc("POST /api/post/{postId}", handler.AuthMiddleware(postsHandler.CreateComment))
 
-	mux.HandleFunc("DELETE /api/post/{postId}/{commentId}", handler.AuthMiddleware(postsHandler.DeleteComment))
+	mux.HandleFunc("GET /api/post/{postId}/upvote", handler.AuthMiddleware(postsHandler.Upvote))
+
+	mux.HandleFunc("GET /api/post/{postId}/downvote", handler.AuthMiddleware(postsHandler.Downvote))
+
+	mux.HandleFunc("GET /api/post/{postId}/unvote", handler.AuthMiddleware(postsHandler.Unvote))
 
 	log.Println("starting server at http://localhost:8080")
 	err := http.ListenAndServe(":8080", loggingMiddleware(mux))

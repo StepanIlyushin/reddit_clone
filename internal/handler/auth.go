@@ -20,7 +20,7 @@ import (
 type User struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
-	Admin bool `json:admin,omitempty`
+	Admin    bool   `json:"admin,omitempty"`
 }
 
 type account struct {

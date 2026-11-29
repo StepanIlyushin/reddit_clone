@@ -10,13 +10,21 @@ import (
 	"redditclone/internal/user"
 	"strings"
 	"time"
+
+	"github.com/getsentry/sentry-go"
 )
 
 func main() {
 	secret := os.Getenv("JWT_SECRET")
+	err := sentry.Init(
+		sentry.ClientOptions{
+			Dsn:   os.Getenv("SENTRY_DSN"),
+			Debug: true,
+		})
 	if secret == "" {
 		log.Fatal("FATAL ERROR: JWT_SECRET environment variable is not set")
 	}
+	sentry.CaptureMessage("working")
 	jwtSecret := []byte(secret)
 	demoPosts := []post.Post{post.Post{
 		ID:       "1",
@@ -110,7 +118,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/post/{postId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeletePost))
 
 	log.Println("starting server at http://localhost:8080")
-	err := http.ListenAndServe(":8080", middleware.LoggingMiddleware(mux))
+	err = http.ListenAndServe(":8080", middleware.LoggingMiddleware(mux))
 	if err != nil {
 		log.Fatal(err)
 	}

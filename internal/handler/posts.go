@@ -7,15 +7,23 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"redditclone/internal/post"
 	"redditclone/internal/httputil"
-	"redditclone/internal/user"
 	"redditclone/internal/middleware"
+	"redditclone/internal/post"
+	"redditclone/internal/user"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
+
+var postsCreatedTotal = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "redditclone_posts",
+	Help: "Total number of created posts",
+})
 
 type PostsHandler struct {
 	mu            sync.RWMutex
@@ -226,6 +234,8 @@ func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 	newPost.ID = newID
 	h.posts = append(h.posts, *newPost)
 	h.mu.Unlock()
+
+	postsCreatedTotal.Inc()
 
 	httputil.WriteJSON(w, http.StatusCreated, newPost)
 }

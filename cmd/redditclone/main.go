@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
@@ -116,6 +117,8 @@ func main() {
 	mux.HandleFunc("DELETE /api/post/{postId}/{commentId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeleteComment))
 
 	mux.HandleFunc("DELETE /api/post/{postId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeletePost))
+
+	mux.Handle("GET /metrics", promhttp.Handler())
 
 	log.Println("starting server at http://localhost:8080")
 	err = http.ListenAndServe(":8080", middleware.LoggingMiddleware(mux))

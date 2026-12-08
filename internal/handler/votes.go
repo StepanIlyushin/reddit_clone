@@ -2,14 +2,17 @@ package handler
 
 import (
 	"net/http"
+	"redditclone/internal/httputil"
+	"redditclone/internal/middleware"
 	"redditclone/internal/post"
+	"redditclone/internal/user"
 )
 
 func (h *PostsHandler) vote(w http.ResponseWriter, r *http.Request, voteVal int) {
-	user, ok := r.Context().Value(userContextKey).(User)
+	user, ok := r.Context().Value(middleware.UserContextKey).(user.User)
 
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 			"message": "unauthorized",
 		})
 		return
@@ -72,11 +75,11 @@ func (h *PostsHandler) vote(w http.ResponseWriter, r *http.Request, voteVal int)
 
 	h.mu.Unlock()
 	if flagPost == false {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, updatePost)
+	httputil.WriteJSON(w, http.StatusOK, updatePost)
 }
 
 func (h *PostsHandler) Upvote(w http.ResponseWriter, r *http.Request) {

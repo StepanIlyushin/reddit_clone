@@ -1,10 +1,13 @@
 package post
 
-import "time"
+import (
+	"redditclone/internal/user"
+	"time"
+)
 
 type Comment struct {
 	ID      string    `json:"id"`
-	Author  User      `json:"author"`
+	Author  user.User `json:"author"`
 	Body    string    `json:"body"`
 	Created time.Time `json:"created"`
 }
@@ -18,7 +21,7 @@ type Post struct {
 	ID               string    `json:"id"`
 	Title            string    `json:"title"`
 	Category         string    `json:"category"`
-	Author           User      `json:"author"`
+	Author           user.User `json:"author"`
 	Score            int       `json:"score"`
 	Votes            []Vote    `json:"votes"`
 	Comments         []Comment `json:"comments"`
@@ -28,10 +31,4 @@ type Post struct {
 	Type             string    `json:"type"`
 	Text             string    `json:"text"`
 	URL              string    `json:"url"`
-}
-
-type User struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-	Admin    bool   `json:"admin"`
 }

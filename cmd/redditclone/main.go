@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"log"
 	"net/http"
 	"os"
@@ -20,6 +22,25 @@ func main() {
 	if secret == "" {
 		log.Fatal("FATAL ERROR: JWT_SECRET environment variable is not set")
 	}
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("FATAL ERROR: DATABASE_URL environment variable is not set")
+	}
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		log.Fatalf("unable to open b: %v", err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(25)
+	db.SetMaxIdleConns(25)
+	db.SetConnMaxLifetime(5 * time.Minute)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		log.Fatalf("unable to ping db: %v", err)
+	}
+
 	jwtSecret := []byte(secret)
 	demoPosts := []post.Post{post.Post{
 		ID:       "1",
@@ -113,7 +134,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/post/{postId}", middleware.AuthMiddleware(jwtSecret, postsHandler.DeletePost))
 
 	log.Println("starting server at http://localhost:8080")
-	err := http.ListenAndServe(":8080", middleware.LoggingMiddleware(mux))
+	err = http.ListenAndServe(":8080", middleware.LoggingMiddleware(mux))
 	if err != nil {
 		log.Fatal(err)
 	}

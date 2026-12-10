@@ -10,9 +10,12 @@ import (
 	"redditclone/internal/user"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	_ = godotenv.Load()
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
 		log.Fatal("FATAL ERROR: JWT_SECRET environment variable is not set")

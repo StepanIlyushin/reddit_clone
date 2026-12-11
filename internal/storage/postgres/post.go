@@ -3,8 +3,14 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"redditclone/internal/post"
 	"strings"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+var (
+	ErrPostNotFound = errors.New("post not found")
 )
 
 type PostRepository struct {
@@ -106,4 +112,57 @@ func (r *PostRepository) getVotesAndComments(ctx context.Context, posts []post.P
 	}
 
 	return commentsRows.Err()
+}
+
+func (r *PostRepository) GetPostByID(ctx context.Context, postID string) (post.Post, error) {
+	query := `SELECT CAST(p.id AS text), p.title, p.category, p.score, p.created, p.views, p.upvote_percentage,
+    p.type, p.body_text, p.url, 
+	CAST(u.id AS text), u.username 
+	FROM posts AS p JOIN users u ON u.id = p.author_id 
+	WHERE p.id = $1`
+	result := r.db.QueryRowContext(ctx, query, postID)
+
+	var p post.Post
+
+	err := result.Scan(&p.ID, &p.Title, &p.Category, &p.Score, &p.Created, &p.Views,
+		&p.UpvotePercentage, &p.Type, &p.Text, &p.URL, &p.Author.ID, &p.Author.Username)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pgErr) && pgErr.Code == "22P02") {
+			return post.Post{}, ErrPostNotFound
+		}
+		return post.Post{}, err
+	}
+
+	posts := []post.Post{p}
+	if err := r.getVotesAndComments(ctx, posts); err != nil {
+		return post.Post{}, err
+	}
+	err = r.incrementViews(ctx, postID)
+	if err != nil {
+		return post.Post{}, err
+	}
+	posts[0].Views++
+	return posts[0], nil
+}
+
+func (r *PostRepository) incrementViews(ctx context.Context, postID string) error {
+	query := `UPDATE posts SET views = views + 1 WHERE id = $1`
+	result, err := r.db.ExecContext(ctx, query, postID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+			return ErrPostNotFound
+		}
+		return err
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected == 0 {
+		return ErrPostNotFound
+	}
+
+	return nil
 }

@@ -9,9 +9,12 @@ import (
 	"redditclone/internal/handler"
 	"redditclone/internal/middleware"
 	"redditclone/internal/post"
+	"redditclone/internal/storage/postgres"
 	"redditclone/internal/user"
 	"strings"
 	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/joho/godotenv"
 )
@@ -40,6 +43,8 @@ func main() {
 	if err := db.PingContext(ctx); err != nil {
 		log.Fatalf("unable to ping db: %v", err)
 	}
+
+	userRepo := postgres.NewUserRepository(db)
 
 	jwtSecret := []byte(secret)
 	demoPosts := []post.Post{post.Post{
@@ -88,7 +93,7 @@ func main() {
 		}}
 
 	postsHandler := handler.NewPostsHandler(demoPosts)
-	authHandler := handler.NewAuthHandler(jwtSecret)
+	authHandler := handler.NewAuthHandler(userRepo, jwtSecret)
 
 	mux := http.NewServeMux()
 

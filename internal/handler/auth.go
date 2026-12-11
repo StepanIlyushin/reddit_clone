@@ -2,26 +2,20 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
 	"net/http"
 	"redditclone/internal/httputil"
+	"redditclone/internal/storage/postgres"
 	"redditclone/internal/user"
 	"regexp"
-	"strconv"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
-
-type account struct {
-	user         user.User
-	passwordHash []byte
-}
 
 type Request struct {
 	Username string `json:"username"`
@@ -35,14 +29,13 @@ type ValidationError struct {
 }
 
 type AuthHandler struct {
-	mu        sync.RWMutex
-	users     map[string]account
+	repo      *postgres.UserRepository
 	jwtSecret []byte
 }
 
-func NewAuthHandler(jwtSecret []byte) *AuthHandler {
+func NewAuthHandler(r *postgres.UserRepository, jwtSecret []byte) *AuthHandler {
 	return &AuthHandler{
-		users:     make(map[string]account),
+		repo:      r,
 		jwtSecret: jwtSecret,
 	}
 }
@@ -97,24 +90,6 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usernameLower := strings.ToLower(request.Username)
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, exists := h.users[usernameLower]; exists {
-		httputil.WriteJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
-			"errors": []ValidationError{
-				ValidationError{
-					Location: "body",
-					Param:    "username",
-					Msg:      "already exists",
-				},
-			},
-		})
-		return
-	}
-
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
 
 	if err != nil {
@@ -125,8 +100,27 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	u := user.User{ID: strconv.Itoa(len(h.users) + 1), Username: request.Username}
-	h.users[usernameLower] = account{user: u, passwordHash: hashedPassword}
+	u, err := h.repo.Create(r.Context(), request.Username, hashedPassword)
+
+	if err != nil {
+		if errors.Is(err, postgres.ErrUserAlreadyExists) {
+			httputil.WriteJSON(w, http.StatusUnprocessableEntity, map[string][]ValidationError{
+				"errors": []ValidationError{
+					ValidationError{
+						Location: "body",
+						Param:    "username",
+						Msg:      "already exists",
+					},
+				},
+			})
+		} else {
+			log.Printf("create user error: %v", err)
+			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+				"message": "internal server error",
+			})
+		}
+		return
+	}
 
 	now := time.Now()
 	claims := &user.SessionClaims{
@@ -199,20 +193,23 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usernameLower := strings.ToLower(request.Username)
+	userAcc, passwordHash, err := h.repo.GetByUsername(r.Context(), request.Username)
 
-	h.mu.RLock()
-	userAcc, exists := h.users[usernameLower]
-	h.mu.RUnlock()
-
-	if !exists {
-		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
-			"message": "user not found",
-		})
+	if err != nil {
+		if errors.Is(err, postgres.ErrUserNotFound) {
+			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
+				"message": "user not found",
+			})
+		} else {
+			log.Printf("get user error: %v", err)
+			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+				"message": "internal server error",
+			})
+		}
 		return
 	}
 
-	err = bcrypt.CompareHashAndPassword(userAcc.passwordHash, []byte(request.Password))
+	err = bcrypt.CompareHashAndPassword(passwordHash, []byte(request.Password))
 	if err != nil {
 		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
 			"message": "invalid password",
@@ -222,7 +219,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	claims := &user.SessionClaims{
-		User: userAcc.user,
+		User: userAcc,
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(7 * 24 * time.Hour)),

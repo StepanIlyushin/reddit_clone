@@ -3,14 +3,8 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"redditclone/internal/post"
-
-	"github.com/jackc/pgx/v5/pgconn"
-)
-
-var (
-	ErrPostNotFound = errors.New("post not found")
+	"strings"
 )
 
 type PostRepository struct {
@@ -41,20 +35,6 @@ func (r *PostRepository) List(ctx context.Context) ([]post.Post, error) {
 		if err != nil {
 			return nil, err
 		}
-		p.Votes, err = r.GetVotesByPostID(ctx, p.ID)
-		if err != nil {
-			if errors.Is(err, ErrPostNotFound) {
-				return nil, ErrPostNotFound
-			}
-			return nil, err
-		}
-		p.Comments, err = r.GetCommentsByPostID(ctx, p.ID)
-		if err != nil {
-			if errors.Is(err, ErrPostNotFound) {
-				return nil, ErrPostNotFound
-			}
-			return nil, err
-		}
 		posts = append(posts, p)
 	}
 
@@ -62,65 +42,68 @@ func (r *PostRepository) List(ctx context.Context) ([]post.Post, error) {
 		return nil, err
 	}
 
+	if err := r.getVotesAndComments(ctx, posts); err != nil {
+		return nil, err
+	}
 	return posts, nil
 }
 
-func (r *PostRepository) GetVotesByPostID(ctx context.Context, postID string) ([]post.Vote, error) {
-	query := `SELECT CAST(user_id AS text), vote FROM votes WHERE post_id = CAST($1 AS int)`
-	rows, err := r.db.QueryContext(ctx, query, postID)
+// используем батчинг, так как поход через цикл для каждого id поста будет долгим при их большом колличестве
+func (r *PostRepository) getVotesAndComments(ctx context.Context, posts []post.Post) error {
+	postIDs := make([]string, len(posts))
+	postByID := make(map[string]*post.Post, len(posts))
+	for i := range posts {
+		posts[i].Votes = []post.Vote{}
+		posts[i].Comments = []post.Comment{}
+		postIDs[i] = posts[i].ID
+		postByID[posts[i].ID] = &posts[i]
+	}
+	pgArray := "{" + strings.Join(postIDs, ",") + "}"
+
+	votesQuery := `SELECT CAST(post_id AS text), CAST(user_id AS text), vote FROM votes WHERE post_id = ANY($1::int[])`
+	votesRows, err := r.db.QueryContext(ctx, votesQuery, pgArray)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
-			return nil, ErrPostNotFound
-		}
-		return nil, err
+		return err
 	}
-	defer rows.Close()
+	defer votesRows.Close()
 
-	votes := []post.Vote{}
-	for rows.Next() {
+	for votesRows.Next() {
+		var postID string
 		var v post.Vote
-		if err := rows.Scan(&v.User, &v.Vote); err != nil {
-			return nil, err
+		if err := votesRows.Scan(&postID, &v.User, &v.Vote); err != nil {
+			return err
 		}
-		votes = append(votes, v)
+		if p, ok := postByID[postID]; ok {
+			p.Votes = append(p.Votes, v)
+		}
 	}
 
-	if err := rows.Err(); err != nil {
-		return nil, err
+	if err := votesRows.Err(); err != nil {
+		return err
 	}
 
-	return votes, nil
-}
-
-func (r *PostRepository) GetCommentsByPostID(ctx context.Context, postID string) ([]post.Comment, error) {
-	query := `SELECT CAST(c.id AS text), c.body, c.created, CAST(u.id AS text), u.username
+	commetsQuery := `SELECT CAST(c.post_id AS text), CAST(c.id AS text), c.body, c.created, CAST(u.id AS text), u.username
 		FROM comments AS c
 		JOIN users u ON u.id = c.author_id
-		WHERE c.post_id = CAST($1 AS int)
+		WHERE c.post_id = ANY($1::int[])
 		ORDER BY c.created ASC`
-	rows, err := r.db.QueryContext(ctx, query, postID)
+
+	commentsRows, err := r.db.QueryContext(ctx, commetsQuery, pgArray)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
-			return nil, ErrPostNotFound
-		}
-		return nil, err
+		return err
 	}
-	defer rows.Close()
+	defer commentsRows.Close()
 
-	comments := []post.Comment{}
-	for rows.Next() {
+	for commentsRows.Next() {
+		var postID string
 		var c post.Comment
-		if err := rows.Scan(&c.ID, &c.Body, &c.Created, &c.Author.ID, &c.Author.Username); err != nil {
-			return nil, err
+		if err := commentsRows.Scan(&postID, &c.ID, &c.Body, &c.Created, &c.Author.ID, &c.Author.Username); err != nil {
+			return err
 		}
-		comments = append(comments, c)
+		if p, ok := postByID[postID]; ok {
+			p.Comments = append(p.Comments, c)
+		}
 	}
 
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return comments, nil
+	return commentsRows.Err()
 }

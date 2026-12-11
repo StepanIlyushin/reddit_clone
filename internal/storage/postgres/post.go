@@ -65,6 +65,9 @@ func (r *PostRepository) getPosts(ctx context.Context, query string, params ...a
 
 // используем батчинг, так как поход через цикл для каждого id поста будет долгим при их большом колличестве
 func (r *PostRepository) getVotesAndComments(ctx context.Context, posts []post.Post) error {
+	if len(posts) == 0 {
+		return nil
+	}
 	postIDs := make([]string, len(posts))
 	postByID := make(map[string]*post.Post, len(posts))
 	for i := range posts {

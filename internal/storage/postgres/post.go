@@ -193,3 +193,41 @@ func (r *PostRepository) GetPostsByCategory(ctx context.Context, category string
 	}
 	return posts, err
 }
+
+func (r *PostRepository) CreatePost(ctx context.Context, p post.Post) (post.Post, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return post.Post{}, err
+	}
+	defer tx.Rollback()
+
+	insertPostQuery := `INSERT INTO posts (title, category, author_id, score, views, upvote_percentage, type, body_text, url)
+	VALUES ($1, $2, CAST($3 AS int), $4, $5, $6, $7, $8, $9)
+	RETURNING CAST(id AS text), created`
+	result := tx.QueryRowContext(ctx, insertPostQuery, p.Title,
+		p.Category,
+		p.Author.ID,
+		p.Score,
+		p.Views,
+		p.UpvotePercentage,
+		p.Type,
+		p.Text,
+		p.URL)
+	err = result.Scan(&p.ID, &p.Created)
+	if err != nil {
+		return post.Post{}, err
+	}
+
+	insertVoteQuery := `INSERT INTO votes (post_id, user_id, vote)
+	VALUES (CAST($1 AS int), CAST($2 AS int), 1)`
+
+	_, err = tx.ExecContext(ctx, insertVoteQuery, p.ID, p.Author.ID)
+	if err != nil {
+		return post.Post{}, err
+	}
+	
+	if err := tx.Commit(); err != nil {
+		return post.Post{}, err
+	}
+	return p, nil
+}

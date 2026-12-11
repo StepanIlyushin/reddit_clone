@@ -6,6 +6,7 @@ import (
 	"errors"
 	"redditclone/internal/post"
 	"strings"
+
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -26,8 +27,16 @@ func (r *PostRepository) List(ctx context.Context) ([]post.Post, error) {
     p.type, p.body_text, p.url, 
 	CAST(u.id AS text), u.username 
 	FROM posts AS p JOIN users u ON u.id = p.author_id 
-	ORDER BY p.score DESC`
-	rows, err := r.db.QueryContext(ctx, query)
+	ORDER BY p.score DESC, p.created DESC`
+	posts, err := r.getPosts(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return posts, err
+}
+
+func (r *PostRepository) getPosts(ctx context.Context, query string, params ...any) ([]post.Post, error) {
+	rows, err := r.db.QueryContext(ctx, query, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -165,4 +174,19 @@ func (r *PostRepository) incrementViews(ctx context.Context, postID string) erro
 	}
 
 	return nil
+}
+
+func (r *PostRepository) GetPostsByCategory(ctx context.Context, category string) ([]post.Post, error) {
+	query := `SELECT CAST(p.id AS text), p.title, p.category, p.score, p.created, p.views, p.upvote_percentage,
+    p.type, p.body_text, p.url, 
+	CAST(u.id AS text), u.username 
+	FROM posts AS p 
+	JOIN users u ON u.id = p.author_id 
+	WHERE p.category = $1
+	ORDER BY p.score DESC, p.created DESC`
+	posts, err := r.getPosts(ctx, query, category)
+	if err != nil {
+		return nil, err
+	}
+	return posts, err
 }

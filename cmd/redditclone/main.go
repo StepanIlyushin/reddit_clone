@@ -45,6 +45,7 @@ func main() {
 	}
 
 	userRepo := postgres.NewUserRepository(db)
+	postRepo := postgres.NewPostRepository(db)
 
 	jwtSecret := []byte(secret)
 	demoPosts := []post.Post{post.Post{
@@ -92,7 +93,7 @@ func main() {
 			UpvotePercentage: 100,
 		}}
 
-	postsHandler := handler.NewPostsHandler(demoPosts)
+	postsHandler := handler.NewPostsHandler(postRepo, demoPosts)
 	authHandler := handler.NewAuthHandler(userRepo, jwtSecret)
 
 	mux := http.NewServeMux()

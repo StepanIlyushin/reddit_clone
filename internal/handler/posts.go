@@ -10,6 +10,7 @@ import (
 	"redditclone/internal/httputil"
 	"redditclone/internal/middleware"
 	"redditclone/internal/post"
+	"redditclone/internal/storage/postgres"
 	"redditclone/internal/user"
 	"sort"
 	"strconv"
@@ -32,7 +33,7 @@ type CreatePostRequest struct {
 	Text     string `json:"text"`
 }
 
-func NewPostsHandler(initialPosts []post.Post) *PostsHandler {
+func NewPostsHandler(postRepo *postgres.PostRepository, initialPosts []post.Post) *PostsHandler {
 	return &PostsHandler{
 		posts:         initialPosts,
 		nextPostID:    len(initialPosts) + 1,

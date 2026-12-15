@@ -225,9 +225,22 @@ func (r *PostRepository) CreatePost(ctx context.Context, p post.Post) (post.Post
 	if err != nil {
 		return post.Post{}, err
 	}
-	
+
 	if err := tx.Commit(); err != nil {
 		return post.Post{}, err
 	}
 	return p, nil
+}
+
+func (r *PostRepository) GetPostsByUsername(ctx context.Context, username string) ([]post.Post, error) {
+	query := `SELECT CAST(p.id AS text), p.title, p.category, p.score, p.created, p.views, p.upvote_percentage,
+    p.type, p.body_text, p.url, 
+	CAST(u.id AS text), u.username 
+	FROM posts AS p JOIN users u ON u.id = p.author_id 
+	WHERE LOWER(u.username) = LOWER($1) ORDER BY p.created DESC`
+	posts, err := r.getPosts(ctx, query, username)
+	if err != nil {
+		return nil, err
+	}
+	return posts, err
 }

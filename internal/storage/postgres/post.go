@@ -244,3 +244,24 @@ func (r *PostRepository) GetPostsByUsername(ctx context.Context, username string
 	}
 	return posts, err
 }
+
+func (r *PostRepository) DeletePost(ctx context.Context, postID string) error {
+	query := `DELETE FROM posts WHERE id = CAST($1 AS int)`
+	result, err := r.db.ExecContext(ctx, query, postID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+			return ErrPostNotFound
+		}
+		return err
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected == 0 {
+		return ErrPostNotFound
+	}
+
+	return nil
+}

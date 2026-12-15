@@ -11,7 +11,8 @@ import (
 )
 
 var (
-	ErrPostNotFound = errors.New("post not found")
+	ErrPostNotFound  = errors.New("post not found")
+	ErrInvalidPostID = errors.New("invalid post id")
 )
 
 type PostRepository struct {
@@ -100,13 +101,13 @@ func (r *PostRepository) getVotesAndComments(ctx context.Context, posts []post.P
 		return err
 	}
 
-	commetsQuery := `SELECT CAST(c.post_id AS text), CAST(c.id AS text), c.body, c.created, CAST(u.id AS text), u.username
+	commentsQuery := `SELECT CAST(c.post_id AS text), CAST(c.id AS text), c.body, c.created, CAST(u.id AS text), u.username
 		FROM comments AS c
 		JOIN users u ON u.id = c.author_id
 		WHERE c.post_id = ANY($1::int[])
 		ORDER BY c.created ASC`
 
-	commentsRows, err := r.db.QueryContext(ctx, commetsQuery, pgArray)
+	commentsRows, err := r.db.QueryContext(ctx, commentsQuery, pgArray)
 	if err != nil {
 		return err
 	}
@@ -140,8 +141,11 @@ func (r *PostRepository) GetPostByID(ctx context.Context, postID string) (post.P
 		&p.UpvotePercentage, &p.Type, &p.Text, &p.URL, &p.Author.ID, &p.Author.Username)
 	if err != nil {
 		var pgErr *pgconn.PgError
-		if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pgErr) && pgErr.Code == "22P02") {
+		if errors.Is(err, sql.ErrNoRows) {
 			return post.Post{}, ErrPostNotFound
+		}
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+			return post.Post{}, ErrInvalidPostID
 		}
 		return post.Post{}, err
 	}
@@ -150,33 +154,36 @@ func (r *PostRepository) GetPostByID(ctx context.Context, postID string) (post.P
 	if err := r.getVotesAndComments(ctx, posts); err != nil {
 		return post.Post{}, err
 	}
-	err = r.incrementViews(ctx, postID)
-	if err != nil {
-		return post.Post{}, err
-	}
-	posts[0].Views++
 	return posts[0], nil
 }
 
-func (r *PostRepository) incrementViews(ctx context.Context, postID string) error {
-	query := `UPDATE posts SET views = views + 1 WHERE id = $1`
-	result, err := r.db.ExecContext(ctx, query, postID)
+func (r *PostRepository) GetPostAndIncrementViews(ctx context.Context, postID string) (post.Post, error) {
+	query := `UPDATE posts AS p
+		SET views = p.views + 1
+		FROM users AS u
+		WHERE p.id = $1 AND u.id = p.author_id
+		RETURNING CAST(p.id AS text), p.title, p.category, p.score, p.created, p.views, p.upvote_percentage,
+			p.type, p.body_text, p.url, CAST(u.id AS text), u.username`
+	result := r.db.QueryRowContext(ctx, query, postID)
+
+	var p post.Post
+	err := result.Scan(&p.ID, &p.Title, &p.Category, &p.Score, &p.Created, &p.Views,
+		&p.UpvotePercentage, &p.Type, &p.Text, &p.URL, &p.Author.ID, &p.Author.Username)
 	if err != nil {
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
-			return ErrPostNotFound
+		if errors.Is(err, sql.ErrNoRows) {
+			return post.Post{}, ErrPostNotFound
 		}
-		return err
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+			return post.Post{}, ErrInvalidPostID
+		}
+		return post.Post{}, err
 	}
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return err
+	posts := []post.Post{p}
+	if err := r.getVotesAndComments(ctx, posts); err != nil {
+		return post.Post{}, err
 	}
-	if rowsAffected == 0 {
-		return ErrPostNotFound
-	}
-
-	return nil
+	return posts[0], nil
 }
 
 func (r *PostRepository) GetPostsByCategory(ctx context.Context, category string) ([]post.Post, error) {
@@ -233,12 +240,22 @@ func (r *PostRepository) CreatePost(ctx context.Context, p post.Post) (post.Post
 }
 
 func (r *PostRepository) GetPostsByUsername(ctx context.Context, username string) ([]post.Post, error) {
+	var userID string
+	checkQuery := `SELECT CAST(id AS text) FROM users WHERE LOWER(username) = LOWER($1)`
+	err := r.db.QueryRowContext(ctx, checkQuery, username).Scan(&userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+
 	query := `SELECT CAST(p.id AS text), p.title, p.category, p.score, p.created, p.views, p.upvote_percentage,
     p.type, p.body_text, p.url, 
 	CAST(u.id AS text), u.username 
 	FROM posts AS p JOIN users u ON u.id = p.author_id 
-	WHERE LOWER(u.username) = LOWER($1) ORDER BY p.created DESC`
-	posts, err := r.getPosts(ctx, query, username)
+	WHERE p.author_id = CAST($1 AS int) ORDER BY p.created DESC`
+	posts, err := r.getPosts(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -251,10 +268,11 @@ func (r *PostRepository) DeletePost(ctx context.Context, postID string) error {
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
-			return ErrPostNotFound
+			return ErrInvalidPostID
 		}
 		return err
 	}
+
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return err

@@ -8,9 +8,7 @@ import (
 	"os"
 	"redditclone/internal/handler"
 	"redditclone/internal/middleware"
-	"redditclone/internal/post"
 	"redditclone/internal/storage/postgres"
-	"redditclone/internal/user"
 	"strings"
 	"time"
 
@@ -48,52 +46,8 @@ func main() {
 	postRepo := postgres.NewPostRepository(db)
 
 	jwtSecret := []byte(secret)
-	demoPosts := []post.Post{post.Post{
-		ID:       "1",
-		Title:    "The Go programming language",
-		Category: "programming",
-		Type:     "link",
-		URL:      "https://go.dev/",
-		Author: user.User{
-			ID:       "507f1f77bcf86cd799439011",
-			Username: "alice",
-		},
-		Score: 1,
-		Votes: []post.Vote{
-			{
-				User: "507f1f77bcf86cd799439011",
-				Vote: 1,
-			},
-		},
-		Comments:         []post.Comment{},
-		Created:          time.Now(),
-		Views:            0,
-		UpvotePercentage: 100,
-	},
-		post.Post{
-			ID:       "2",
-			Title:    "Billie Jean is not my lover",
-			Category: "music",
-			Type:     "text",
-			Text:     "She's just a girl who claims that I am the one, but the kid is not my son.",
-			Author: user.User{
-				ID:       "507f1f77bcf86cd799439014",
-				Username: "bob",
-			},
-			Score: 1,
-			Votes: []post.Vote{
-				{
-					User: "507f1f77bcf86cd799439014",
-					Vote: 1,
-				},
-			},
-			Comments:         []post.Comment{},
-			Created:          time.Now(),
-			Views:            0,
-			UpvotePercentage: 100,
-		}}
 
-	postsHandler := handler.NewPostsHandler(postRepo, demoPosts)
+	postsHandler := handler.NewPostsHandler(postRepo)
 	authHandler := handler.NewAuthHandler(userRepo, jwtSecret)
 
 	mux := http.NewServeMux()

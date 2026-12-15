@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
@@ -12,17 +13,12 @@ import (
 	"redditclone/internal/post"
 	"redditclone/internal/storage/postgres"
 	"redditclone/internal/user"
-	"sort"
-	"strconv"
-	"sync"
+	"regexp"
 	"time"
 )
 
 type PostsHandler struct {
-	mu            sync.RWMutex
-	posts         []post.Post
-	nextPostID    int
-	nextCommentID int
+	repo *postgres.PostRepository
 }
 
 type CreatePostRequest struct {
@@ -33,79 +29,68 @@ type CreatePostRequest struct {
 	Text     string `json:"text"`
 }
 
-func NewPostsHandler(postRepo *postgres.PostRepository, initialPosts []post.Post) *PostsHandler {
+func NewPostsHandler(postRepo *postgres.PostRepository) *PostsHandler {
 	return &PostsHandler{
-		posts:         initialPosts,
-		nextPostID:    len(initialPosts) + 1,
-		nextCommentID: 1,
+		repo: postRepo,
 	}
 }
 
+var usernameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
+
 func (h *PostsHandler) List(w http.ResponseWriter, r *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	sort.Slice(h.posts, func(i, j int) bool {
-		return h.posts[i].Score > h.posts[j].Score
-	})
-
-	w.Header().Set("Content-Type", "application/json")
-
-	if err := json.NewEncoder(w).Encode(h.posts); err != nil {
-		log.Printf("encode posts: %v", err)
+	posts, err := h.repo.List(r.Context())
+	if err != nil {
+		log.Printf("list posts: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
+		return
 	}
+
+	httputil.WriteJSON(w, http.StatusOK, posts)
 }
 
 func (h *PostsHandler) GetPost(w http.ResponseWriter, r *http.Request) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
 	id := r.PathValue("postId")
 
-	flag := false
+	p, err := h.repo.GetPostAndIncrementViews(r.Context(), id)
 
-	for i := range h.posts {
-		if h.posts[i].ID == id {
-			flag = true
-			h.posts[i].Views++
-			w.Header().Set("Content-Type", "application/json")
-			if err := json.NewEncoder(w).Encode(h.posts[i]); err != nil {
-				log.Printf("encode post: %v", err)
-			}
+	if err != nil {
+		if errors.Is(err, postgres.ErrInvalidPostID) {
+			httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"message": "invalid post id",
+			})
+			return
+		} else if errors.Is(err, postgres.ErrPostNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "post not found",
+			})
 			return
 		}
+		log.Printf("get post: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
+		return
 	}
 
-	if flag == false {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		if err := json.NewEncoder(w).Encode(struct {
-			Message string `json:"message"`
-		}{
-			Message: "post not found",
-		}); err != nil {
-			log.Printf("write error response: %v", err)
-		}
-	}
+	httputil.WriteJSON(w, http.StatusOK, p)
 }
 
 func (h *PostsHandler) GetCategory(w http.ResponseWriter, r *http.Request) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	answer := []post.Post{}
-
 	category := r.PathValue("category")
 
-	for i := range h.posts {
-		if h.posts[i].Category == category {
-			answer = append(answer, h.posts[i])
-		}
-	}
-	w.Header().Set("Content-Type", "application/json")
+	answer, err := h.repo.GetPostsByCategory(r.Context(), category)
 
-	if err := json.NewEncoder(w).Encode(answer); err != nil {
-		log.Printf("encode posts: %v", err)
+	if err != nil {
+		log.Printf("list posts: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
+		return
 	}
+
+	httputil.WriteJSON(w, http.StatusOK, answer)
 }
 
 func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
@@ -221,40 +206,47 @@ func (h *PostsHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 	} else if request.Type == "link" {
 		newPost.URL = request.URL
 	}
-	h.mu.Lock()
-	newID := strconv.Itoa(h.nextPostID)
-	h.nextPostID++
-	newPost.ID = newID
-	h.posts = append(h.posts, *newPost)
-	h.mu.Unlock()
+	newPostDB, err := h.repo.CreatePost(r.Context(), *newPost)
 
-	httputil.WriteJSON(w, http.StatusCreated, newPost)
+	if err != nil {
+		log.Printf("list posts: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusCreated, newPostDB)
 }
 
 func (h *PostsHandler) GetUserPosts(w http.ResponseWriter, r *http.Request) {
 	username := r.PathValue("username")
-	userPosts := []post.Post{}
-	h.mu.RLock()
-	for i := range h.posts {
-		if h.posts[i].Author.Username == username {
-			userPosts = append(userPosts, h.posts[i])
-		}
+	if !usernameRegex.MatchString(username) {
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{
+			"message": "bad request",
+		})
+		return
 	}
-	h.mu.RUnlock()
-	sort.Slice(userPosts, func(i, j int) bool {
-		if userPosts[i].Created.Compare(userPosts[j].Created) == 1 {
-			return true
+	userPosts, err := h.repo.GetPostsByUsername(r.Context(), username)
+	if err != nil {
+		if errors.Is(err, postgres.ErrUserNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "user not found",
+			})
+			return
 		}
-		return false
-	})
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(userPosts); err != nil {
-		log.Printf("encode user posts: %v", err)
+		log.Printf("user posts: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
+		return
 	}
+
+	httputil.WriteJSON(w, http.StatusOK, userPosts)
 }
 
 func (h *PostsHandler) DeletePost(w http.ResponseWriter, r *http.Request) {
-	user, ok := r.Context().Value(middleware.UserContextKey).(user.User)
+	u, ok := r.Context().Value(middleware.UserContextKey).(user.User)
 
 	if !ok {
 		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{
@@ -265,31 +257,44 @@ func (h *PostsHandler) DeletePost(w http.ResponseWriter, r *http.Request) {
 
 	postID := r.PathValue("postId")
 
-	var (
-		flagPost      bool
-		flagForbidden bool
-	)
-
-	h.mu.Lock()
-	for i := range h.posts {
-		if h.posts[i].ID == postID {
-			flagPost = true
-			if h.posts[i].Author.ID == user.ID || user.Admin {
-				h.posts = append(h.posts[:i], h.posts[i+1:]...)
-			} else {
-				flagForbidden = true
-			}
-			break
+	post, err := h.repo.GetPostByID(r.Context(), postID)
+	if err != nil {
+		if errors.Is(err, postgres.ErrInvalidPostID) {
+			httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"message": "invalid post id",
+			})
+			return
+		} else if errors.Is(err, postgres.ErrPostNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "post not found",
+			})
+			return
 		}
-	}
-	h.mu.Unlock()
-
-	if flagPost == false {
-		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		log.Printf("get post: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
 		return
 	}
-	if flagForbidden {
+
+	if post.Author.ID != u.ID && !u.Admin {
 		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"message": "unauthorized"})
+		return
+	}
+
+	err = h.repo.DeletePost(r.Context(), postID)
+
+	if err != nil {
+		if errors.Is(err, postgres.ErrPostNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "post not found",
+			})
+			return
+		}
+		log.Printf("get post: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
 		return
 	}
 

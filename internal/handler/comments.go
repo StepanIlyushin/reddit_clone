@@ -2,15 +2,15 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"redditclone/internal/httputil"
 	"redditclone/internal/middleware"
-	"redditclone/internal/post"
+	"redditclone/internal/storage/postgres"
 	"redditclone/internal/user"
-	"strconv"
-	"time"
 	"unicode/utf8"
 )
 
@@ -65,33 +65,25 @@ func (h *PostsHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	postID := r.PathValue("postId")
-	flag := false
-	var updatePost post.Post
-	h.mu.Lock()
-	for i := range h.posts {
-		if h.posts[i].ID == postID {
-			h.posts[i].Comments = append(h.posts[i].Comments,
-				post.Comment{
-					ID: strconv.Itoa(h.nextCommentID),
-					Author: user.User{
-						ID:       curUser.ID,
-						Username: curUser.Username,
-					},
-					Body:    request.Comment,
-					Created: time.Now(),
-				})
-			h.nextCommentID++
-			updatePost = h.posts[i]
-			flag = true
-			break
+	updatePost, err := h.repo.CreateComment(r.Context(), postID, curUser.ID, request.Comment)
+	if err != nil {
+		if errors.Is(err, postgres.ErrInvalidPostID) {
+			httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"message": "invalid post id",
+			})
+			return
+		} else if errors.Is(err, postgres.ErrPostNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "post not found",
+			})
+			return
 		}
-	}
-	h.mu.Unlock()
-	if flag == false {
-		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		log.Printf("create comment: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
 		return
 	}
-
 	httputil.WriteJSON(w, http.StatusCreated, updatePost)
 }
 
@@ -107,42 +99,75 @@ func (h *PostsHandler) DeleteComment(w http.ResponseWriter, r *http.Request) {
 
 	postID := r.PathValue("postId")
 	commentID := r.PathValue("commentId")
-	var (
-		flagPost      bool
-		flagComment   bool
-		flagForbidden bool
-		updatePost    post.Post
-	)
-	h.mu.Lock()
-	for i := range h.posts {
-		if h.posts[i].ID == postID {
-			flagPost = true
-			for j := range h.posts[i].Comments {
-				if h.posts[i].Comments[j].ID == commentID {
-					flagComment = true
-					if user.Admin || h.posts[i].Author.ID == user.ID || h.posts[i].Comments[j].Author.ID == user.ID {
-						h.posts[i].Comments = append(h.posts[i].Comments[:j], h.posts[i].Comments[j+1:]...)
-						updatePost = h.posts[i]
-					} else {
-						flagForbidden = true
-					}
-					break
-				}
-			}
-			break
+
+	p, err := h.repo.GetPostByID(r.Context(), postID)
+	if err != nil {
+		if errors.Is(err, postgres.ErrInvalidPostID) {
+			httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"message": "invalid post id",
+			})
+			return
+		} else if errors.Is(err, postgres.ErrPostNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "post not found",
+			})
+			return
 		}
-	}
-	h.mu.Unlock()
-	if flagPost == false {
-		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "post not found"})
+		log.Printf("delete comment: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
 		return
 	}
+
+	var (
+		flagComment   bool
+		flagForbidden bool
+	)
+
+	for _, c := range p.Comments {
+		if c.ID == commentID {
+			flagComment = true
+			if user.Admin || p.Author.ID == user.ID || c.Author.ID == user.ID {
+				break
+			} else {
+				flagForbidden = true
+				break
+			}
+		}
+	}
+
 	if flagComment == false {
 		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"message": "comment not found"})
 		return
 	}
 	if flagForbidden {
 		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"message": "unauthorized"})
+		return
+	}
+
+	updatePost, err := h.repo.DeleteComment(r.Context(), postID, commentID)
+	if err != nil {
+		if errors.Is(err, postgres.ErrInvalidPostID) {
+			httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"message": "invalid post id",
+			})
+			return
+		} else if errors.Is(err, postgres.ErrCommentNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "comment not found",
+			})
+			return
+		} else if errors.Is(err, postgres.ErrPostNotFound) {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{
+				"message": "post not found",
+			})
+			return
+		}
+		log.Printf("delete comment: %v", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{
+			"message": "internal server error",
+		})
 		return
 	}
 

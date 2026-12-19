@@ -1,0 +1,55 @@
+name: Test and build
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: reddit
+          POSTGRES_PASSWORD: secret
+          POSTGRES_DB: redditclone_test
+        ports: 
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+
+    - name: Test
+      env:
+        TEST_DATABASE_URL: postgres://reddit:secret@localhost:5432/redditclone_test?sslmode=disable
+      run: go test -v ./...
+
+    - name: Build docker
+      run: docker build . 
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Copy .env
+      run: cp ~/projects/reddit_clone/.env .env
+
+    - name: Deploy with Docker Compose
+      run: docker compose up -d --build
